@@ -1595,6 +1595,22 @@ static id hook_sess_datatask_req_comp(id self, SEL _cmd, NSURLRequest* req,
   if (!is_terms_url(req.URL) || !completion) {
     return orig_sess_datatask_req_comp ? orig_sess_datatask_req_comp(self, _cmd, req, completion) : nil;
   }
+  if (is_terms_url(req.URL)) {
+    NSString* auth = [req valueForHTTPHeaderField:@"Authorization"];
+    NSString* adsid = [req valueForHTTPHeaderField:@"X-Apple-ADSID"];
+    if ([auth hasPrefix:@"Basic "] && adsid.length) {
+      NSData* d = [[NSData alloc] initWithBase64EncodedString:[auth substringFromIndex:6] options:0];
+      NSString* dec = d ? [[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding] : nil;
+      NSRange colon = dec ? [dec rangeOfString:@":"] : NSMakeRange(NSNotFound,0);
+      if (colon.location != NSNotFound) {
+        NSString* nd = [NSString stringWithFormat:@"%@:%@", adsid, [dec substringFromIndex:colon.location+1]];
+        NSMutableURLRequest* m = [req mutableCopy];
+        [m setValue:[@"Basic " stringByAppendingString:[[nd dataUsingEncoding:NSUTF8StringEncoding] base64EncodedStringWithOptions:0]] forHTTPHeaderField:@"Authorization"];
+        req = m;
+        logf("TermsAuthRewrite user->adsid");
+      }
+    }
+  }
   log_terms_req(req, "NSURLSession");
   void (^cb)(NSData*, NSURLResponse*, NSError*) = [completion copy];
   return orig_sess_datatask_req_comp(self, _cmd, req, ^(NSData* data, NSURLResponse* resp, NSError* err) {
