@@ -1574,10 +1574,13 @@ static BOOL is_terms_url(NSURL* u) {
 }
 static void log_terms_req(NSURLRequest* req, const char* via) {
   if (!is_terms_url(req.URL)) return;
-  logf("TermsReq via=%s method=%s bodyLen=%lu hdrKeys=[%s]", via,
+NSString* auth = [req valueForHTTPHeaderField:@"Authorization"];
+  NSString* scheme = auth ? [[auth componentsSeparatedByString:@" "] firstObject] : @"none";
+  logf("TermsReq via=%s method=%s bodyLen=%lu auth=%s(%lu) hdrKeys=[%s]", via,
        req.HTTPMethod.UTF8String ?: "?",
        (unsigned long)req.HTTPBody.length,
-       join_key_names(req.allHTTPHeaderFields).UTF8String ?: "none");
+       scheme.UTF8String ?: "none", (unsigned long)auth.length,
+      join_key_names(req.allHTTPHeaderFields).UTF8String ?: "none");
 }
 static id (*orig_sess_datatask_req_comp)(id, SEL, NSURLRequest*, void (^)(NSData*, NSURLResponse*, NSError*)) = nullptr;
 static id hook_sess_datatask_req_comp(id self, SEL _cmd, NSURLRequest* req,
@@ -1590,8 +1593,9 @@ static id hook_sess_datatask_req_comp(id self, SEL _cmd, NSURLRequest* req,
   return orig_sess_datatask_req_comp(self, _cmd, req, ^(NSData* data, NSURLResponse* resp, NSError* err) {
     long httpSt = [resp isKindOfClass:[NSHTTPURLResponse class]] ? (long)[(NSHTTPURLResponse*)resp statusCode] : -1;
     NSString* ct = [resp isKindOfClass:[NSHTTPURLResponse class]] ? [(NSHTTPURLResponse*)resp valueForHTTPHeaderField:@"Content-Type"] : nil;
-    logf("TermsResp http=%ld bytes=%lu ct=%s errDomain=%s errCode=%ld", httpSt,
-         (unsigned long)data.length, ct.UTF8String ?: "none",
+    NSString* www = [resp isKindOfClass:[NSHTTPURLResponse class]] ? [(NSHTTPURLResponse*)resp valueForHTTPHeaderField:@"WWW-Authenticate"] : nil;
+    logf("TermsResp http=%ld bytes=%lu ct=%s www=%.80s errDomain=%s errCode=%ld", httpSt,
+         (unsigned long)data.length, ct.UTF8String ?: "none", www.UTF8String ?: "none",
          err.domain.UTF8String ?: "none", (long)err.code);
     cb(data, resp, err);
   });
