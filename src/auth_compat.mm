@@ -1578,10 +1578,15 @@ static void log_terms_req(NSURLRequest* req, const char* via) {
   if (!is_terms_url(req.URL)) return;
 NSString* auth = [req valueForHTTPHeaderField:@"Authorization"];
   NSString* scheme = auth ? [[auth componentsSeparatedByString:@" "] firstObject] : @"none";
-  logf("TermsReq via=%s method=%s bodyLen=%lu auth=%s(%lu) hdrKeys=[%s]", via,
+  NSString* userShape = @"none";
+  if ([scheme isEqualToString:@"Basic"]) { NSData* d = [[NSData alloc] initWithBase64EncodedString:[auth substringFromIndex:6] options:0]; NSString* dec = d ? [[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding] : nil; NSRange colon = dec ? [dec rangeOfString:@":"] : NSMakeRange(NSNotFound,0); if (colon.location != NSNotFound) { NSString* user = [dec substringToIndex:colon.location]; userShape = [NSString stringWithFormat:@"userLen=%lu at=%d passLen=%lu", (unsigned long)user.length, (int)[user containsString:@"@"], (unsigned long)(dec.length - colon.location - 1)]; } }
+  NSMutableArray* bkeys = [NSMutableArray array];
+  NSString* bodyStr = req.HTTPBody ? [[NSString alloc] initWithData:req.HTTPBody encoding:NSUTF8StringEncoding] : nil;
+  if (bodyStr) { NSRange search = NSMakeRange(0, bodyStr.length); while (true) { NSRange open = [bodyStr rangeOfString:@"<key>" options:0 range:search]; if (open.location == NSNotFound) break; NSUInteger start = NSMaxRange(open); NSRange close = [bodyStr rangeOfString:@"</key>" options:0 range:NSMakeRange(start, bodyStr.length - start)]; if (close.location == NSNotFound) break; [bkeys addObject:[bodyStr substringWithRange:NSMakeRange(start, close.location - start)]]; NSUInteger next = NSMaxRange(close); if (next >= bodyStr.length) break; search = NSMakeRange(next, bodyStr.length - next); } }
+  logf("TermsReq via=%s method=%s bodyLen=%lu auth=%s(%lu) shape=%s bkeys=[%s] hdrKeys=[%s]", via,
        req.HTTPMethod.UTF8String ?: "?",
        (unsigned long)req.HTTPBody.length,
-       scheme.UTF8String ?: "none", (unsigned long)auth.length,
+       scheme.UTF8String ?: "none", (unsigned long)auth.length, userShape.UTF8String ?: "none", [bkeys componentsJoinedByString:@","].UTF8String ?: "none",
       join_key_names(req.allHTTPHeaderFields).UTF8String ?: "none");
 }
 static id (*orig_sess_datatask_req_comp)(id, SEL, NSURLRequest*, void (^)(NSData*, NSURLResponse*, NSError*)) = nullptr;
