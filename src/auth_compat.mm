@@ -441,6 +441,7 @@ bool url_is_aa_token_exchange(NSString* urlStr) {
 }
 
 bool url_wants_aligned_identity(NSString* urlStr) {
+  if ([urlStr containsString:@"genericTermsUI"]) return false;
   if (url_is_gsa_host(urlStr)) return true;
   return g_wants_icloud_align && url_is_icloud_host(urlStr);
 }
@@ -1515,6 +1516,7 @@ static void align_webview_request(NSMutableURLRequest* req) {
   if (![req isKindOfClass:[NSMutableURLRequest class]] || !req.URL) return;
   NSString* us = req.URL.absoluteString;
   if (!url_is_icloud_host(us) && !url_is_gsa_host(us)) return;
+  if ([us containsString:@"genericTermsUI"]) return;
   NSDictionary* hdrs = fetch_anisette_json(false);
   if (!hdrs) return;
   for (NSString* k in @[@"X-Apple-I-MD", @"X-Apple-I-MD-M", @"X-Apple-I-MD-RINFO", @"X-Apple-I-MD-LU"]) {
