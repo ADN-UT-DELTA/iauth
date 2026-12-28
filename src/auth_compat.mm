@@ -1877,7 +1877,7 @@ static id hook_aa_resp_init_media(__attribute__((ns_consumed)) id self, SEL _cmd
         bkeys = join_key_names((NSDictionary*)pl);
         if (httpSt == 409) {
           for (NSString* k in @[@"ErrorID", @"Header", @"description", @"localizedError",
-                                @"DialogType", @"DefaultButtonLabel", @"AlternateButtonLabel",
+                                @"DialogType", @"Body", @"protocolVersion", @"DefaultButtonLabel", @"AlternateButtonLabel",
                                 @"DefaultButtonLink", @"AlternateButtonLink", @"HelpLink"]) {
             id v = ((NSDictionary*)pl)[k];
             if ([v isKindOfClass:[NSString class]]) {
