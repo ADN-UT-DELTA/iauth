@@ -1873,7 +1873,21 @@ static id hook_aa_resp_init_media(__attribute__((ns_consumed)) id self, SEL _cmd
       if (![pl isKindOfClass:[NSDictionary class]]) {
         pl = [NSJSONSerialization JSONObjectWithData:(NSData*)data options:0 error:nil];
       }
-      if ([pl isKindOfClass:[NSDictionary class]]) bkeys = join_key_names((NSDictionary*)pl);
+      if ([pl isKindOfClass:[NSDictionary class]]) {
+        bkeys = join_key_names((NSDictionary*)pl);
+        if (httpSt == 409) {
+          for (NSString* k in @[@"ErrorID", @"Header", @"description", @"localizedError",
+                                @"DialogType", @"DefaultButtonLabel", @"AlternateButtonLabel",
+                                @"DefaultButtonLink", @"AlternateButtonLink", @"HelpLink"]) {
+            id v = ((NSDictionary*)pl)[k];
+            if ([v isKindOfClass:[NSString class]]) {
+              logf("AADialog409 %s=%s", k.UTF8String, [(NSString*)v UTF8String]);
+            } else if (v) {
+              logf("AADialog409 %s=<%s>", k.UTF8String, NSStringFromClass([v class]).UTF8String);
+            }
+          }
+        }
+      }
     }
     logf("AAResponse host=%s path=%s http=%ld status=%ld bytes=%lu ct=%s reasonCode=%s part=%s mmeErr=%s rhkeys=[%s] bkeys=[%s]",
          host.UTF8String ?: "?", path.UTF8String ?: "/", httpSt, plistSt,
