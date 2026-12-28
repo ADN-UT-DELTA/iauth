@@ -1,0 +1,28 @@
+workflows:
+  iauth-build:
+    name: iauth diag build
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    environment:
+      xcode: latest
+    scripts:
+      - name: Select newest Xcode
+        script: |
+          LATEST_XCODE="$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -n1 || true)"
+          if [ -n "$LATEST_XCODE" ]; then sudo xcode-select -s "$LATEST_XCODE/Contents/Developer"; fi
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+      - name: Install build tools
+        script: |
+          command -v cmake >/dev/null || brew install cmake
+          command -v ninja >/dev/null || brew install ninja
+      - name: Build deb
+        script: ./build.sh
+      - name: Checksum
+        script: |
+          DEB="$(ls out/dev.idroid.ext.appleauth_*_iphoneos-arm64.deb | head -n1)"
+          ls -lh "$DEB"
+          shasum -a 256 "$DEB" | tee "${DEB}.sha256"
+    artifacts:
+      - out/*.deb
+      - out/*.deb.sha256
