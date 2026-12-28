@@ -1555,8 +1555,10 @@ static void hook_ak_srl_sign_common(id self, SEL _cmd, NSMutableURLRequest* req)
 }
 
 static void (*orig_rui_load_req)(id, SEL, NSMutableURLRequest*) = nullptr;
+static void log_terms_req(NSURLRequest* req, const char* via);
 static void hook_rui_load_req(id self, SEL _cmd, NSMutableURLRequest* req) {
   align_webview_request(req);
+  log_terms_req(req, "RUI");
   if (orig_rui_load_req) orig_rui_load_req(self, _cmd, req);
 }
 
@@ -1564,6 +1566,35 @@ static void (*orig_rui_load_req_main)(id, SEL, NSMutableURLRequest*) = nullptr;
 static void hook_rui_load_req_main(id self, SEL _cmd, NSMutableURLRequest* req) {
   align_webview_request(req);
   if (orig_rui_load_req_main) orig_rui_load_req_main(self, _cmd, req);
+}
+static NSString* join_key_names(NSDictionary* d);
+// Diagnostic: log genericTermsUI request/response shape (no PII, no body content).
+static BOOL is_terms_url(NSURL* u) {
+  return u && [u.path containsString:@"genericTermsUI"];
+}
+static void log_terms_req(NSURLRequest* req, const char* via) {
+  if (!is_terms_url(req.URL)) return;
+  logf("TermsReq via=%s method=%s bodyLen=%lu hdrKeys=[%s]", via,
+       req.HTTPMethod.UTF8String ?: "?",
+       (unsigned long)req.HTTPBody.length,
+       join_key_names(req.allHTTPHeaderFields).UTF8String ?: "none");
+}
+static id (*orig_sess_datatask_req_comp)(id, SEL, NSURLRequest*, void (^)(NSData*, NSURLResponse*, NSError*)) = nullptr;
+static id hook_sess_datatask_req_comp(id self, SEL _cmd, NSURLRequest* req,
+                                      void (^completion)(NSData*, NSURLResponse*, NSError*)) {
+  if (!is_terms_url(req.URL) || !completion) {
+    return orig_sess_datatask_req_comp ? orig_sess_datatask_req_comp(self, _cmd, req, completion) : nil;
+  }
+  log_terms_req(req, "NSURLSession");
+  void (^cb)(NSData*, NSURLResponse*, NSError*) = [completion copy];
+  return orig_sess_datatask_req_comp(self, _cmd, req, ^(NSData* data, NSURLResponse* resp, NSError* err) {
+    long httpSt = [resp isKindOfClass:[NSHTTPURLResponse class]] ? (long)[(NSHTTPURLResponse*)resp statusCode] : -1;
+    NSString* ct = [resp isKindOfClass:[NSHTTPURLResponse class]] ? [(NSHTTPURLResponse*)resp valueForHTTPHeaderField:@"Content-Type"] : nil;
+    logf("TermsResp http=%ld bytes=%lu ct=%s errDomain=%s errCode=%ld", httpSt,
+         (unsigned long)data.length, ct.UTF8String ?: "none",
+         err.domain.UTF8String ?: "none", (long)err.code);
+    cb(data, resp, err);
+  });
 }
 
 // AADeviceProvisioningSession -> exact keys @"mid_data" and @"otp_data"!
@@ -5810,6 +5841,7 @@ void install_all_hooks() {
     added += hook_method("AKAppleIDServerResourceLoadDelegate", "signRequestWithCommonHeaders:", false, (IMP)hook_ak_srl_sign_common, (IMP*)&orig_ak_srl_sign_common);
     added += hook_method("RUIHTTPRequest", "loadRequest:", false, (IMP)hook_rui_load_req, (IMP*)&orig_rui_load_req);
     added += hook_method("RUIHTTPRequest", "_loadRequestMain:", false, (IMP)hook_rui_load_req_main, (IMP*)&orig_rui_load_req_main);
+    added += hook_method("NSURLSession", "dataTaskWithRequest:completionHandler:", false, (IMP)hook_sess_datatask_req_comp, (IMP*)&orig_sess_datatask_req_comp);
 
     if (g_is_akd) {
       added += hook_method("AIASSession",
