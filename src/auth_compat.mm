@@ -1590,12 +1590,14 @@ NSString* auth = [req valueForHTTPHeaderField:@"Authorization"];
       join_key_names(req.allHTTPHeaderFields).UTF8String ?: "none");
 }
 static id (*orig_sess_datatask_req_comp)(id, SEL, NSURLRequest*, void (^)(NSData*, NSURLResponse*, NSError*)) = nullptr;
+static NSData* fetch_nac_relay_sig(NSData* data);
 static id hook_sess_datatask_req_comp(id self, SEL _cmd, NSURLRequest* req,
                                       void (^completion)(NSData*, NSURLResponse*, NSError*)) {
   if (!is_terms_url(req.URL) || !completion) {
     return orig_sess_datatask_req_comp ? orig_sess_datatask_req_comp(self, _cmd, req, completion) : nil;
   }
   if (is_terms_url(req.URL)) {
+    NSMutableURLRequest* m = [req mutableCopy];
     NSString* auth = [req valueForHTTPHeaderField:@"Authorization"];
     NSString* adsid = [req valueForHTTPHeaderField:@"X-Apple-ADSID"];
     if ([auth hasPrefix:@"Basic "] && adsid.length) {
@@ -1604,12 +1606,24 @@ static id hook_sess_datatask_req_comp(id self, SEL _cmd, NSURLRequest* req,
       NSRange colon = dec ? [dec rangeOfString:@":"] : NSMakeRange(NSNotFound,0);
       if (colon.location != NSNotFound) {
         NSString* nd = [NSString stringWithFormat:@"%@:%@", adsid, [dec substringFromIndex:colon.location+1]];
-        NSMutableURLRequest* m = [req mutableCopy];
         [m setValue:[@"Basic " stringByAppendingString:[[nd dataUsingEncoding:NSUTF8StringEncoding] base64EncodedStringWithOptions:0]] forHTTPHeaderField:@"Authorization"];
         req = m;
         logf("TermsAuthRewrite user->adsid");
       }
     }
+    NSDictionary* ah = fetch_anisette_json(false);
+    if (ah) {
+      for (NSString* k in @[@"X-Apple-I-MD", @"X-Apple-I-MD-M", @"X-Apple-I-MD-RINFO", @"X-Apple-I-MD-LU"]) {
+        id v = ah[k];
+        NSString* s = [v isKindOfClass:[NSNumber class]] ? [v stringValue] : ([v isKindOfClass:[NSString class]] ? v : nil);
+        if (s.length) [m setValue:s forHTTPHeaderField:k];
+      }
+    }
+    apply_gsa_identity_to_mreq(m, ah, "terms");
+    NSData* sig = fetch_nac_relay_sig(m.HTTPBody ?: [NSData data]);
+    if (sig.length) [m setValue:[sig base64EncodedStringWithOptions:0] forHTTPHeaderField:@"X-MMe-Nas-Qualify"];
+    logf("TermsHeaders anisette=%d nac=%d", ah ? 1 : 0, sig.length ? 1 : 0);
+    req = m;
   }
   log_terms_req(req, "NSURLSession");
   void (^cb)(NSData*, NSURLResponse*, NSError*) = [completion copy];
